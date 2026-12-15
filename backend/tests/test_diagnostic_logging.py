@@ -117,6 +117,7 @@ class DiagnosticLoggingTest(unittest.TestCase):
         self.assertNotIn("hiddenvalue", text)
         self.assertNotIn("private-query", text)
 
+    @mock.patch.dict("os.environ", {"OPEN_DELIVERY_PLANNER": "legacy"})
     def test_ai_job_thread_keeps_request_context_and_internal_api_headers(self):
         response = {"reply": "Executing", "language": "en", "decision": "execute", "actions": [
             {"name": "navigate_to_point", "arguments": {"robot_id": "robot7", "floor_id": "test_101", "point": "pickup"}}]}

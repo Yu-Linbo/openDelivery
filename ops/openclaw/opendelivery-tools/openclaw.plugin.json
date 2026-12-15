@@ -1,0 +1,11 @@
+{
+  "id": "opendelivery-tools",
+  "name": "OpenDelivery",
+  "description": "Read live delivery data and stage one validated plan for an active web request.",
+  "contracts": { "tools": ["od_read", "od_submit"] },
+  "toolMetadata": {
+    "od_read": { "optional": true },
+    "od_submit": { "optional": true }
+  },
+  "configSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+}

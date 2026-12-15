@@ -4,7 +4,7 @@
 
 以下文件路径均相对于仓库根目录。
 
-ROS 2 多机器人配送实验工作区，包含 Gazebo、slam_toolbox、可切换定位、Nav2、状态管理和 Web 控制台。源码在 `src/`，构建产物在 `build/`、`install/`（已加入 `.gitignore`）。
+ROS 2 多机器人配送实验工作区，包含 Gazebo、slam_toolbox、可切换定位、Nav2、状态管理、双语 Web 控制台和可选的自然语言配送助手。源码在 `src/`，构建产物在 `build/`、`install/`（已加入 `.gitignore`）。
 
 ## 技术路线
 
@@ -16,6 +16,12 @@ ROS 2 多机器人配送实验工作区，包含 Gazebo、slam_toolbox、可切�
 - **不再默认使用**：GMapping、RTAB-Map
 
 GMapping 源码仍保留作历史兼容；新建图默认使用 ROS 2 Foxy 的 `slam_toolbox`。
+
+## 从聊天请求到导航任务
+
+1. Web 助手通过 [OpenClaw 插件](../ops/openclaw/README.md) 调用 `od_read` 获取机器人状态和地图点位，再用 `od_submit` 提交有序路线。后端校验工具参数和会话，模型成功返回后才登记任务。
+2. `backend/assistant_jobs.py` 将任务写入 SQLite，并按会话、请求编号和活动路线去重。未指定预约时间时，任务立即排队。
+3. [LangGraph 工作进程](../ops/langgraph/README.md) 到时检查机器人状态，按站下发导航，等待当前任务返回 `Finished` 后才进入下一站。下发前保存的任务编号用于重启后核对进度。ROS 2 任务管理器和 Nav2 继续负责跨层路径与运动控制。
 
 ## 单机节点一览（仿真上线）
 

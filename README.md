@@ -2,7 +2,7 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-OpenDelivery is a ROS 2 workspace for experimenting with multi-robot delivery. It brings together Gazebo simulation, SLAM, localization, Nav2 navigation, task management, and a bilingual Web console for monitoring and controlling robots across floor maps.
+OpenDelivery is a ROS 2 platform for multi-robot delivery across floors. Simulate routes in Gazebo, monitor robots and Nav2 paths in a bilingual web console, or use natural language to dispatch a delivery now or schedule one for later.
 
 ## Features
 
@@ -11,9 +11,21 @@ OpenDelivery is a ROS 2 workspace for experimenting with multi-robot delivery. I
 - **Web operations:** monitor maps, robot poses, laser scans, and planned paths; pick navigation goals, switch maps, relocalize, and use keyboard/button teleoperation.
 - **Map editing:** edit occupancy grids and semantic layers; manage elevator, standby, custom, and relocalization points.
 - **Debugging and replay:** inspect ROS nodes and robot parameters, view Gazebo's overhead camera, and replay recorded bags with synchronized maps, cameras, status, and searchable logs in the browser.
-- **OpenClaw assistant:** a chat panel for API-backed robot operations, with persistent conversations and session administration; requires a configured assistant backend.
+- **Natural language delivery** lets you choose a robot, specify pickup and drop-off points, check progress, and cancel reservations in OpenClaw. LangGraph runs the route one stop at a time and SQLite stores the plan and progress.
 
 The console supports English and Simplified Chinese through its language selector. Cross-floor elevator execution currently uses a simulated elevator.
+
+## Schedule a delivery in chat
+
+Open the OpenClaw assistant in the web console and use locations from your map.
+
+> Tomorrow at 9 AM, have robot1 pick up a parcel at the reception desk on floor 1 and deliver it to the office on floor 4.
+
+In the same conversation, ask “What deliveries have I scheduled?” or “Cancel that reservation.” For immediate dispatch, try “Send robot1 to the elevator lobby on floor 1 now.”
+
+OpenClaw uses native function calls to check robot availability and look up map points. The backend validates the plan and saves it in SQLite. You can close the browser once the backend accepts the task. The LangGraph worker runs it at the scheduled time and checks existing navigation IDs after a restart to avoid duplicate dispatches.
+
+Scheduling supports one-time deliveries in China Standard Time (UTC+8). A step that has not started within five minutes of becoming due is marked as failed. Set up the [OpenClaw tools](ops/openclaw/README.md) and [LangGraph worker](ops/langgraph/README.md) and keep the backend running.
 
 ## Delivery demo
 

@@ -1,4 +1,41 @@
-# OpenClaw 成本与指令精简（2026-10-01）
+# OpenDelivery 原生工具调用
+
+Web 助手默认使用 `OPEN_DELIVERY_PLANNER=tools`。OpenClaw 通过本地插件调用 Python 后端。聊天不加载地图和机器人快照。模型用 `od_read` 按需查事实，用 `od_submit` 暂存一个完整操作。后端只在本轮 CLI 成功返回有效回复后启动异步任务。文本里的 JSON 不能触发执行。前端继续使用原有的任务编号和进度订阅。
+
+预约和持久化需要 [LangGraph 工作进程](../langgraph/README.md)。
+
+## 安装
+
+在仓库根目录执行。以下步骤适用于已配置的本机 OpenClaw 2026.9.4 和 main agent。Gateway 和后端需要同一 Linux 用户及同一个 /tmp。插件不依赖额外 npm 包。先备份 OpenClaw 配置和规则。安装会覆盖同名插件，配置补丁会替换 main 的 tools.alsoAllow 数组，已有自定义条目时先合并。
+
+```sh
+openclaw plugins install --force --accept-capabilities ./ops/openclaw/opendelivery-tools
+openclaw config patch --file ops/openclaw/tools.patch.json --dry-run --json
+openclaw config patch --file ops/openclaw/tools.patch.json
+openclaw config validate
+openclaw plugins inspect opendelivery-tools
+systemctl --user restart openclaw-gateway.service
+```
+
+同步本目录 AGENTS.md 和 skills/opendelivery-operations/SKILL.md 到对应的工作区，若有 Codex 独立技能副本也需同步。确认没有运行中的助手任务后再重载 Python 后端，保留 ROS 和 Gazebo。插件为复制安装，修改插件源码后需重新安装并重启 Gateway。
+
+## 接口与边界
+
+- `od_read` 支持 jobs、robots、points、status_templates 和后端白名单中的只读动作。points 支持 floor_id、query 和 offset，每页 20 条。raw 仅用于用户明确要求的原始结果。每轮最多 16 次读取。
+- `od_submit` 支持 cancel_scheduled、create_delivery、pickup_and_return、startup_sim、create_sim、stop_task 和 shutdown_sim。create_delivery 接收同一机器人的有序 stops。离线导航由模型明确指定 start_first。先验证整份计划及所有点位，含上线最多 8 步。创建新编号须使用 create_sim。用户意图和授权语义仍由模型判断。
+- 每次请求有独立的临时 Unix 套接字和随机 turn，目录权限 0700。后端核对插件运行时的会话键。旧 turn 随请求结束失效。启用 LangGraph 时工作进程从 SQLite 恢复任务，按会话、请求编号及活动路线去重。
+- 日志中检查 assistant.model_started 的 planner、assistant.tool_call、assistant.plan_validated 和 assistant.job_queued。测试使用模拟机器人和真实 Node 插件，不发导航命令。
+
+```sh
+python3 -m unittest discover -s backend/tests -p 'test_assistant*.py'
+python3 -m unittest discover -s backend/tests -p 'test_openclaw_chat.py'
+```
+
+回退时在 Python 后端启动环境中设置 `OPEN_DELIVERY_PLANNER=legacy` 并重载后端，恢复旧 JSON 规划路径。若需还原 Gateway，恢复备份的工具配置和规则，禁用 opendelivery-tools 并重启 Gateway。工具调用失败不会自动改用文本 JSON 重试。
+
+---
+
+## 历史记录 · OpenClaw 成本与指令精简（2026-10-01）
 
 ## 模型状态
 

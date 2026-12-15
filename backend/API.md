@@ -212,11 +212,12 @@ These endpoints are not primary Web user workflows. Keep them backend-only and u
 
 - `POST /api/assistant/chat`
   - Body: `{ "message": "...", "session_id": "opendelivery-...", "context": { ... } }`
-  - Proxies a stateful turn to the local OpenClaw Gateway. OpenClaw returns structured actions; the backend validates them against a fixed OpenDelivery API allowlist and executes confirmed operations.
-  - Mutating actions return a background `job_id` immediately so reverse proxies do not time out.
+  - The default planner uses the [OpenDelivery plugin](../ops/openclaw/README.md) through the local OpenClaw Gateway. Only a validated native `od_submit` call can stage an operation. Text replies cannot launch a task.
+  - Optional `request_id` is 32 lowercase hexadecimal characters. Retrying with the same ID in this conversation returns the stored job. The durable planner returns `engine: "langgraph"`, `job_id`, `job_status`, and `run_at` (Unix seconds or null). An accepted job is not proof of arrival.
+  - With the [graph runtime](../ops/langgraph/README.md), `od_submit` takes an optional future ISO 8601 `run_at` with offset for a one-time route. Use `od_read(resource="jobs")` for current-conversation jobs and `cancel_scheduled` with matching robot and job IDs to cancel a pending job. A successful cancellation returns a text receipt without a new job.
   - Logged-in users must submit their current server-owned session. New conversations use a unique OpenClaw `--session-key`; the original conversation and guest requests continue using the existing main session.
-  - AI receives a live robot snapshot and map point catalog and decides the user's intent, robot, destinations, and complete ordered plan. It should prefer a ready/idle online robot when none is specified, or explicitly include simulation startup when needed. The backend neither interprets request keywords nor rewrites robot selection or adds steps.
-  - AI responses include `decision` (`execute`, `query`, `clarify`, `chat`). Only `execute` can contain mutations; query actions are read-only, clarification/chat have no actions. The entire action list is validated before any execution. An action's boolean `include_result` requests the raw API response.
+  - The model selects a robot and destinations from on-demand `od_read` results. The backend validates the complete route and expands explicit `start_first` and ordered stops into allowlisted actions. The original `OPEN_DELIVERY_PLANNER=legacy` mode accepts JSON plans.
+  - Native responses use `decision` values `execute` for a staged plan, `query` for reads and `chat` for other replies including clarification. The legacy path also supports `clarify`. Only explicit raw reads return API data in `actions`.
   - Replies include `language`, `status_text`, and the selected `robot_id`; status text follows the request language, independently of the frontend locale. All route legs are awaited, including the return leg of a pickup round trip. Plans support up to eight actions including prerequisites.
 - `POST /api/assistant/session`
   - Body: `{ "session_id": "...", "history": [{ "role": "user", "text": "..." }] }`.

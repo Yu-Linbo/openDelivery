@@ -62,6 +62,11 @@ EN = {
     "point_ambiguous": "The map point type is ambiguous: {point}{names}",
     "pose_missing": "The current pose of {robot_id} is unavailable.",
     "task_missing": "Navigation did not provide a task id.",
+    "expired": "The start window has expired. Please schedule the task again.",
+    "unavailable": "The selected robot is unavailable or busy.",
+    "uncertain": "Could not verify the action. Check the robot before retrying.",
+    "cancelled": "Scheduled delivery cancelled.",
+    "duplicate": "This task is already registered.",
     "truncated": "…result truncated",
 }
 ZH = {
@@ -123,6 +128,11 @@ ZH = {
     "point_ambiguous": "点位类型不唯一：{point}{names}",
     "pose_missing": "未获取到 {robot_id} 的当前位置",
     "task_missing": "导航未返回任务编号",
+    "expired": "已超过执行时间窗口，请重新安排任务。",
+    "unavailable": "选定的机器人不可用或正在执行其他任务。",
+    "uncertain": "无法核实动作结果。请先检查机器人状态再重试。",
+    "cancelled": "预约配送已取消。",
+    "duplicate": "这项任务已经登记，无需重复提交。",
     "truncated": "…结果已截断",
 }
 

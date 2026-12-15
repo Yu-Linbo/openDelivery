@@ -40,6 +40,7 @@ import ros_node_store
 import ros_task_store
 import openclaw_chat
 import assistant_sessions
+import assistant_jobs
 import robot_settings
 import log_files
 import logging
@@ -3444,7 +3445,8 @@ class ApiHandler(diagnostic_logging.RequestLoggingMixin, BaseHTTPRequestHandler)
 
         m_assistant_job = re.match(r"^/api/assistant/jobs/([a-f0-9]{32})$", path)
         if m_assistant_job:
-            job = openclaw_chat.get_action_job(m_assistant_job.group(1))
+            user = assistant_sessions.authenticated_user(self.headers, self.client_address[0])
+            job = openclaw_chat.get_action_job(m_assistant_job.group(1), user=user)
             if job is None:
                 self._send_json({"error": "assistant job not found"}, 404)
             else:
@@ -3798,6 +3800,7 @@ def main():
     host = os.environ.get("MAP_API_HOST", "0.0.0.0")
     port = int(os.environ.get("MAP_API_PORT", "8001"))
     server = ThreadingHTTPServer((host, port), ApiHandler)
+    assistant_jobs.start_worker(server.server_port)
     def _shutdown_signal(_signum, _frame):
         raise KeyboardInterrupt
     signal.signal(signal.SIGTERM, _shutdown_signal)

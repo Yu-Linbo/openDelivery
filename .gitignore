@@ -26,3 +26,7 @@ backend/data/assistant_sessions.sqlite*
 
 # ROS bag files
 /log_bag/
+
+# Isolated LangGraph interpreter and private job store
+/.graph-runtime/
+/backend/data/assistant_jobs.sqlite*

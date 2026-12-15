@@ -198,7 +198,7 @@ def handle_request(handler, path, method):
         diagnostics.update_context(session_id=session["id"] if session else str(data.get("session_id") or "")[:96])
         try:
             out = run_chat(message, data.get("session_id"), data.get("context") or {},
-                           defer_mutations=True, isolated_session=bool(session and not session["legacy"]),
+                           request_token=data.get("request_id"), defer_mutations=True, isolated_session=bool(session and not session["legacy"]),
                            conversation=(user, session["id"]) if session else None)
         except (ValueError, TimeoutError, RuntimeError) as err:
             if session:

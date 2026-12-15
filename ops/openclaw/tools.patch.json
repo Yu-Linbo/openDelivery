@@ -1,0 +1,7 @@
+{
+  "plugins": { "entries": { "opendelivery-tools": { "enabled": true } } },
+  "agents": { "entries": { "main": { "tools": {
+    "profile": "minimal",
+    "alsoAllow": ["od_read", "od_submit"]
+  } } } }
+}

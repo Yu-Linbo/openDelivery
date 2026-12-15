@@ -7391,7 +7391,7 @@ function initOpenClawChat() {
       pending.resuming = false;
       pending.cursor = cursor;
       try { localStorage.setItem(pendingKey(), JSON.stringify(pending)); } catch { /* optional recovery */ }
-      if (job.status === "completed" || job.status === "failed") {
+      if (job.status === "completed" || job.status === "failed" || job.status === "cancelled") {
         if (!events?.some((item) => item.seq <= cursor && item.kind === "terminal")) {
           const final = job.terminal_text || (job.status === "failed"
             ? `${texts.failed}${job.error || rows.find((item) => !item.ok)?.error || "unknown error"}`
@@ -7450,6 +7450,7 @@ function initOpenClawChat() {
     if (!event.key || event.key === sessionKey || event.key.startsWith(historyKey)) syncConversation();
   });
   refreshSession().then(resumeJob).catch(() => {});
+  let retryRequest = null;
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const message = input.value.trim();
@@ -7472,15 +7473,30 @@ function initOpenClawChat() {
       request_failed: "Request failed: ", job_timeout: "Task status polling timed out; the task may still be running.",
     };
     try {
+      if (!retryRequest || retryRequest.session !== sessionId || retryRequest.message !== message) {
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        retryRequest = { session: sessionId, message, id: Array.from(bytes, n => n.toString(16).padStart(2, "0")).join("") };
+      }
       const result = await fetchJson(`${API_BASE_URL}/api/assistant/chat`, {
         method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
-        body: JSON.stringify({ message, session_id: sessionId, context: pageContext() }),
+        body: JSON.stringify({ message, session_id: sessionId, request_id: retryRequest.id, context: pageContext() }),
       });
+      retryRequest = null;
       if (result.status_text) responseTexts = { ...responseTexts, ...result.status_text };
       if (result.job_id) {
         const accepted = result.reply || responseTexts.accepted;
         append("assistant", accepted);
         saveMessage("assistant", accepted);
+        // Signed-in graph jobs report progress through the original conversation.
+        // Keep the chat available for follow-up queries and stop requests.
+        if (result.engine === "langgraph" && authenticated) {
+          status.textContent = "";
+          return;
+        }
+        if (result.job_status === "scheduled" || result.job_status === "cancelled") {
+          status.textContent = "";
+          return;
+        }
         const pending = { job_id: result.job_id, session_id: sessionId, texts: responseTexts, cursor: 0 };
         try { localStorage.setItem(pendingKey(), JSON.stringify(pending)); } catch { /* optional recovery */ }
         await followJob(pending);

@@ -9,6 +9,7 @@ import openclaw_chat as chat
 from assistant_language import EN, ZH, response_texts
 
 
+@mock.patch.dict("os.environ", {"OPEN_DELIVERY_PLANNER": "legacy"})
 class AssistantRoutingTest(unittest.TestCase):
     @mock.patch.object(chat, "_load_robot_context", return_value={"available": True, "robots": [
         {"id": "robot1", "online": False, "status": "shutdown", "task_status": "idle"},

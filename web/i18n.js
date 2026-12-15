@@ -318,7 +318,7 @@
     "OpenClaw 助手": "OpenClaw Assistant",
     "管理页 ↗": "Admin ↗",
     "关闭对话框": "Close dialog",
-    "例如：robot1 当前状态怎么样？": "For example: What is robot1's current status?",
+    "例如：明早九点让 robot1 去一楼候梯点": "Send robot1 to the floor 1 elevator lobby tomorrow at 9 AM",
     "发送给 OpenClaw 的消息": "Message to OpenClaw",
     "正在执行中": "Working",
     "正在处理": "Processing",

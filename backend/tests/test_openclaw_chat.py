@@ -10,6 +10,7 @@ sys.path.insert(0, str(BACKEND))
 import openclaw_chat  # noqa: E402
 
 
+@mock.patch.dict("os.environ", {"OPEN_DELIVERY_PLANNER": "legacy"})
 class OpenClawChatTest(unittest.TestCase):
     def test_rejects_invalid_input(self):
         with self.assertRaises(ValueError):
