@@ -3222,3 +3222,26 @@ body.bag-replay-open {
   .bag-replay-viewer { grid-template-rows: auto minmax(100px, 1fr) auto; overflow: auto; }
   .bag-replay-canvas-wrap { min-height: 100px; }
 }
+
+/* Conversation task list */
+.openclaw-chat-tools #od-tasks-toggle { color: #7dd3fc; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.openclaw-chat-panel.show-tasks { grid-template-rows: auto minmax(0, 1fr); }
+.show-tasks :is(.openclaw-chat-messages, .openclaw-chat-form, .openclaw-chat-status) { display: none; }
+#od-tasks:not([hidden]) { display: flex; flex-direction: column; min-height: 0; min-width: 0; padding: 0 14px; font-size: 13px; }
+.od-tasks-toolbar, .od-job-head, .od-job-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.od-tasks-toolbar, .od-job-head { justify-content: space-between; }
+.od-tasks-toolbar { padding: 12px 0; }
+.od-tasks-feedback { margin: 0; color: #7dd3fc; overflow-wrap: anywhere; }
+.od-tasks-feedback[data-error] { color: #fca5a5; }
+.od-tasks-feedback:not(:empty) { padding-bottom: 10px; }
+.od-tasks-list { overflow-y: auto; min-height: 0; padding-bottom: 12px; }
+.od-job { display: grid; gap: 7px; padding: 12px; margin-bottom: 10px; border: 1px solid #334155; border-radius: 10px; background: #172338; overflow-wrap: anywhere; }
+.od-job small, .od-job p { margin: 0; color: #afc1d6; line-height: 1.5; }
+.od-route { line-height: 1.5; }
+.od-state { font-size: 12px; color: #94a3b8; }
+.od-state.running, .od-state.scheduled { color: #7dd3fc; }
+.od-state.completed { color: #6ee7b7; }
+.od-state.failed, #od-tasks .od-cancel { color: #fca5a5; }
+#od-tasks button, #od-tasks input { min-height: 32px; font: inherit; font-size: 12px; padding: 5px 9px; border: 1px solid #425779; border-radius: 6px; color: #bae6fd; background: #101d32; cursor: pointer; }
+#od-tasks button:hover { background: #263e5b; }
+#od-tasks input { min-width: 0; max-width: 100%; color-scheme: dark; }

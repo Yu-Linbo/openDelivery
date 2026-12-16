@@ -118,6 +118,26 @@ class OpenClawChatTest(unittest.TestCase):
             "task_id": "task_123", "command": "terminate",
         })
 
+    def test_stop_cannot_target_replacement_navigation(self):
+        with mock.patch.object(openclaw_chat, "_robot_task", return_value={"task_id":"navB"}), \
+                mock.patch.object(openclaw_chat, "urlopen") as post, self.assertRaises(RuntimeError):
+            openclaw_chat._execute_action({"name":"stop_task",
+                "arguments":{"robot_id":"robot1","expected_task_id":"navA"}}, 1)
+        post.assert_not_called()
+
+    def test_stop_waits_for_terminal_status_of_selected_id(self):
+        receipt = mock.MagicMock()
+        receipt.__enter__.return_value.read.return_value = b'{"ok":true}'
+        task = {"task_id":"navA", "task_status":"Navigating"}
+        with mock.patch.object(openclaw_chat, "_robot_task", side_effect=[task,task,dict(task,task_status="Terminated")]) as read, \
+                mock.patch.object(openclaw_chat, "urlopen", return_value=receipt) as post, \
+                mock.patch.object(openclaw_chat.time, "sleep"):
+            result = openclaw_chat._execute_action({"name":"stop_task",
+                "arguments":{"robot_id":"robot1","expected_task_id":"navA"}}, 1)
+        self.assertTrue(result["ok"])
+        self.assertEqual(read.call_count, 3)
+        post.assert_called_once()
+
     @mock.patch.object(openclaw_chat, "urlopen")
     def test_model_selected_exact_map_point_is_dispatched(self, urlopen):
         assets = mock.MagicMock()

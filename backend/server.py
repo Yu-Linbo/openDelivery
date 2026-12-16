@@ -1630,6 +1630,17 @@ def _robot_process_metrics(robot_id: str) -> list:
     return rows[:32]
 
 
+def _robot_task_payload(robot_id):
+    """Polling path for the graph. Avoid bag scans and process/sensor inspection."""
+    import ros_robot_status_store
+
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", robot_id):
+        raise ValueError("invalid robot_id")
+    status = ros_robot_status_store.get_last_status(robot_id) or {}
+    return {"robot_id": robot_id, "status": {"floor": status.get("current_map") or ""},
+            "task": ros_task_store.get_status(robot_id)}
+
+
 def _robot_detail_payload(robot_id: str) -> dict:
     rid = str(robot_id or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", rid):
@@ -3655,11 +3666,11 @@ class ApiHandler(diagnostic_logging.RequestLoggingMixin, BaseHTTPRequestHandler)
             self._send_json(augment_topdown_for_api(frame), 200)
             return
 
-        m_detail = re.match(r"^/api/robot/([^/]+)/detail$", path)
+        m_detail = re.match(r"^/api/robot/([^/]+)/(detail|task)$", path)
         if m_detail:
             rid = unquote(m_detail.group(1))
             try:
-                self._send_json(_robot_detail_payload(rid))
+                self._send_json(_robot_task_payload(rid) if m_detail.group(2) == "task" else _robot_detail_payload(rid))
             except ValueError as err:
                 self._send_json({"error": str(err)}, 400)
             except Exception as err:  # noqa: BLE001

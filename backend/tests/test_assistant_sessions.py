@@ -1,11 +1,13 @@
 import os
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import assistant_jobs as jobs
 import assistant_sessions as sessions
 import openclaw_chat
 
@@ -27,6 +29,30 @@ class AssistantSessionsTest(unittest.TestCase):
         self.assertTrue(sessions.handle_request(handler, path, method))
         args = handler._send_json.call_args.args
         return args[0], args[1] if len(args) > 1 else 200
+
+    def test_task_panel_changes_only_own_active_reservations(self):
+        sid = self.store.ensure("linbo")["id"]
+        other = self.store.ensure("different")["id"]
+        store = jobs.JobStore(Path(self.temp.name) / "jobs.sqlite")
+        action = dict(name="navigate_to_point", arguments=dict(robot_id="robot1", floor_id="F1", point="front"))
+        meta = dict(robot_id="robot1",language="zh",status_text=openclaw_chat.ZH)
+        when = int(time.time())+500
+        owner = ("linbo",sid)
+        job, _ = store.enqueue(jobs.scope_for(owner,sid), None, owner, [action],meta,"ok",when)
+        endpoint = "/api/assistant/tasks"
+        with mock.patch.object(jobs,"STORE",store), mock.patch.object(openclaw_chat,"run_chat") as model:
+            args = dict(job_id=job["job_id"], robot_id="robot1", revision=0)
+            self.assertEqual(self.request(endpoint,session_id=sid)[0]["items"][0]["floors"], ["F1"])
+            self.assertEqual(self.request(endpoint,user="different",session_id=other)[0]["items"], [])
+            self.assertEqual(self.request(endpoint,user="guest",session_id=sid)[0]["items"], [])
+            self.assertEqual(self.request(endpoint,user="different",session_id=other,action="cancel",**args)[1],409)
+            self.assertEqual(self.request(endpoint,session_id=sid,action="reschedule",
+                                          run_at=jobs.local_time(when+60),**args)[1],200)
+            self.assertEqual(self.request(endpoint,session_id=sid,action="cancel",**args)[1],409)
+            args["revision"] = 1
+            self.assertEqual(self.request(endpoint,session_id=sid,action="cancel",**args)[0]["status"],"cancelled")
+            self.assertEqual(len(self.store.get("linbo",sid)["messages"]),2)
+            model.assert_not_called()
 
     def test_reset_archives_history_and_survives_reopening_store(self):
         first = self.store.ensure("linbo", "opendelivery-legacy", [{"role": "user", "text": "原消息"}])

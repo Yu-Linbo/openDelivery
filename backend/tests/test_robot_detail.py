@@ -14,6 +14,19 @@ import robot_motion_api  # noqa: E402
 
 
 class RobotDetailPayloadTest(unittest.TestCase):
+    def test_task_poll_does_not_load_full_details(self):
+        with mock.patch("ros_robot_status_store.get_last_status", return_value={"current_map": "test_103"}), \
+                mock.patch.object(server.ros_task_store, "get_status", return_value={"task_id": "nav1"}), \
+                mock.patch.object(server, "_list_log_bag_matches") as logs, \
+                mock.patch.object(server, "_robot_process_metrics") as processes:
+            data = server._robot_task_payload("robot2")
+            self.assertEqual(data["status"]["floor"], "test_103")
+            self.assertEqual(data["task"]["task_id"], "nav1")
+            logs.assert_not_called()
+            processes.assert_not_called()
+            with self.assertRaises(ValueError):
+                server._robot_task_payload("../unknown")
+
     def test_rejects_invalid_robot_id(self):
         with self.assertRaises(ValueError):
             server._robot_detail_payload("../robot2")

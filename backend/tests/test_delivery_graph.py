@@ -58,6 +58,50 @@ class QueueTests(unittest.TestCase):
         self.assertIsNone(reopened.claim(job["job_id"]))
         self.assertEqual(reopened.get(job["job_id"])["status"], "cancelled")
 
+    def test_reschedule_updates_due_and_dedup_key_without_replacing_job(self):
+        now = int(time.time())
+        first = self.add(at=now+500)
+        changed = self.store.reschedule(SCOPE, first["job_id"], "robot1", 0, now+700)
+        self.assertEqual(changed["event_seq"], 1)
+        self.assertEqual(changed["actions"], first["actions"])
+        self.assertEqual(self.add(at=now+700)["job_id"], first["job_id"])
+        with mock.patch.object(jobs.time, "time", return_value=now+600):
+            self.assertEqual(self.store.due(), [])
+            self.assertIsNone(self.store.claim(first["job_id"]))
+        with mock.patch.object(jobs.time, "time", return_value=now+710):
+            self.assertEqual(self.store.due()[0][0], first["job_id"])
+            self.assertEqual(self.store.claim(first["job_id"])["status"], "running")
+        with self.assertRaises(ValueError):
+            self.store.cancel(SCOPE, first["job_id"], "robot1", 1)
+
+    def test_stale_or_conflicting_changes_are_atomic(self):
+        now = int(time.time())
+        job_id = self.add(at=now+200)["job_id"]
+        self.add(at=now+300)
+        for new in (now-10, now+300):
+            with self.assertRaises(ValueError):
+                self.store.reschedule(SCOPE, job_id, "robot1", 0, new)
+        self.store.reschedule(SCOPE, job_id, "robot1", 0, now+400)
+        with self.assertRaises(ValueError):
+            self.store.cancel(SCOPE, job_id, "robot1", 0)
+        self.assertEqual(self.store.get(job_id)["run_at"], now+400)
+        self.assertEqual(self.store.list_jobs(SCOPE, offset=1)[0]["job_id"], job_id)
+
+    def test_reschedule_tool_is_staged_and_bound_to_read_version(self):
+        now = int(time.time())
+        job_id = self.add(at=now+250)["job_id"]
+        turn = chat.DeliveryTurn(1)
+        turn.scope = SCOPE
+        turn.call("od_read", dict(resource="jobs"))
+        args = dict(operation="reschedule", language="zh", robot_id="robot1",
+                    job_id=job_id, run_at=jobs.local_time(now+360))
+        turn.call("od_submit", args)
+        self.assertEqual(turn.plan["decision"], "reschedule")
+        self.assertEqual(self.store.get(job_id)["run_at"], now+250)
+        self.store.reschedule(SCOPE, job_id, "robot1", 0, now+450)
+        with self.assertRaises(ValueError):
+            turn.stage(args)
+
     def test_scoped_job_visibility(self):
         job, _ = self.store.enqueue("private", None, ("user-a", "session-a"), [ACTION], META, "accepted")
         self.assertIsNone(chat.get_action_job(job["job_id"], user="user-b"))
@@ -148,6 +192,42 @@ class GraphTests(unittest.TestCase):
         job = self.run_job(self.add([ACTION, ACTION]))
         self.assertEqual(job["status"], "failed")
         self.post.assert_called_once()
+
+    def test_receipt_lost_observes_original_id_without_resending(self):
+        self.post.side_effect = TimeoutError("lost response")
+        job = self.run_job(self.add())
+        self.assertEqual(job["status"], "completed")
+        self.post.assert_called_once()
+        self.assertEqual(self.wait.call_args.args[1], self.post.call_args.kwargs["task_id"])
+        self.assertIn(chat.ZH["reconciling"], [row["message"] for row in job["events"]])
+
+    def test_rejected_submission_does_not_wait_or_dispatch_next_leg(self):
+        self.post.side_effect = lambda *a, **kw: {"task_id": kw["task_id"], "accepted": False}
+        job = self.run_job(self.add([ACTION, ACTION]))
+        self.assertEqual(job["status"], "failed")
+        self.post.assert_called_once()
+        self.wait.assert_not_called()
+
+    def test_repeated_poll_does_not_write_unchanged_progress(self):
+        def polling(*args, **kwargs):
+            for _ in range(20):
+                chat._emit_progress("same status")
+        self.wait.side_effect = polling
+        with mock.patch.object(self.store, "save", wraps=self.store.save) as save:
+            job = self.run_job(self.add())
+        self.assertEqual(job["status"], "completed")
+        self.assertEqual(sum(c.args[1:2] == ("same status",) for c in save.call_args_list), 1)
+
+    def test_restart_after_stop_only_observes_pinned_task(self):
+        stop = dict(name="stop_task", arguments=dict(robot_id="robot1", expected_task_id="navA"))
+        job = self.add([stop])
+        job["checkpoint"].update(phase="observe", deadline=time.time()+30)
+        self.store.save(job)
+        execute = self.patch("_execute_action")
+        wait = self.patch("_wait_for_stop")
+        self.assertEqual(self.run_job(job)["status"], "completed")
+        self.assertEqual(wait.call_args.args[1], "navA")
+        execute.assert_not_called()
 
     def test_late_or_busy_never_moves(self):
         self.assertEqual(self.run_job(self.add(at=time.time()-360))["status"], "failed")

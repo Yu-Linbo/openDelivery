@@ -21,7 +21,9 @@ Open the OpenClaw assistant in the web console and use locations from your map.
 
 > Tomorrow at 9 AM, have robot1 pick up a parcel at the reception desk on floor 1 and deliver it to the office on floor 4.
 
-In the same conversation, ask “What deliveries have I scheduled?” or “Cancel that reservation.” For immediate dispatch, try “Send robot1 to the elevator lobby on floor 1 now.”
+In the same conversation, say “Move that delivery to 2:30 PM tomorrow.” The robot, route and job ID stay the same. For immediate dispatch, try “Send robot1 to the elevator lobby on floor 1 now.”
+
+Select **Tasks** in the assistant header to see routes, status and progress for this conversation. You can reschedule or cancel pending reservations there without a model call.
 
 OpenClaw uses native function calls to check robot availability and look up map points. The backend validates the plan and saves it in SQLite. You can close the browser once the backend accepts the task. The LangGraph worker runs it at the scheduled time and checks existing navigation IDs after a restart to avoid duplicate dispatches.
 

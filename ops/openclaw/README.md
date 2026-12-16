@@ -21,8 +21,8 @@ systemctl --user restart openclaw-gateway.service
 
 ## 接口与边界
 
-- `od_read` 支持 jobs、robots、points、status_templates 和后端白名单中的只读动作。points 支持 floor_id、query 和 offset，每页 20 条。raw 仅用于用户明确要求的原始结果。每轮最多 16 次读取。
-- `od_submit` 支持 cancel_scheduled、create_delivery、pickup_and_return、startup_sim、create_sim、stop_task 和 shutdown_sim。create_delivery 接收同一机器人的有序 stops。离线导航由模型明确指定 start_first。先验证整份计划及所有点位，含上线最多 8 步。创建新编号须使用 create_sim。用户意图和授权语义仍由模型判断。
+- `od_read` 支持 jobs、robots、points、status_templates 和后端白名单中的只读动作。points 支持 floor_id、query 和 offset，每页 20 条。同轮相同楼层的搜索和翻页复用点位目录。提交路线时再次检查实时点位。jobs 也支持 offset 分页。raw 仅用于用户明确要求的原始结果。每轮最多 16 次读取。
+- `od_submit` 支持 cancel_scheduled、reschedule、create_delivery、pickup_and_return、startup_sim、create_sim、stop_task 和 shutdown_sim。create_delivery 接收同一机器人的有序 stops。离线导航由模型明确指定 start_first。先验证整份计划及所有点位，含上线最多 8 步。创建新编号须使用 create_sim。用户意图和授权语义仍由模型判断。
 - 每次请求有独立的临时 Unix 套接字和随机 turn，目录权限 0700。后端核对插件运行时的会话键。旧 turn 随请求结束失效。启用 LangGraph 时工作进程从 SQLite 恢复任务，按会话、请求编号及活动路线去重。
 - 日志中检查 assistant.model_started 的 planner、assistant.tool_call、assistant.plan_validated 和 assistant.job_queued。测试使用模拟机器人和真实 Node 插件，不发导航命令。
 

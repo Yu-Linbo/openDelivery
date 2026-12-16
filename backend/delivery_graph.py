@@ -1,6 +1,9 @@
 """LangGraph worker. One SQLite checkpoint per dispatch boundary, no model calls."""
 
 import fcntl
+import json
+from http.client import HTTPException
+from urllib.error import HTTPError
 import logging
 import os
 import sys
@@ -30,6 +33,8 @@ def build_graph(store, port):
         robot = args["robot_id"]
         if time.time() - (cp.get("ready_at") or job["run_at"] or job["created_at"]) > 300:
             raise RuntimeError(texts["expired"])
+        if name == "stop_task" and not args.get("expected_task_id"):
+            raise RuntimeError(texts["uncertain"])
         if name in ("navigate_to_point", "pickup_and_return", "startup_sim"):
             snapshot = chat._load_robot_context(port)
             if not snapshot.get("available"):
@@ -70,9 +75,21 @@ def build_graph(store, port):
         cp.update(phase="observe", deadline=time.time() + (900 if "task_id" in cp else 125))
         store.save(job)
         if "task_id" in cp:
-            receipt = chat._post_navigation(job["robot_id"], cp["target"], port, task_id=cp["task_id"])
-            if receipt.get("task_id") != cp["task_id"]:
-                raise RuntimeError(job["status_text"]["uncertain"])
+            try:
+                receipt = chat._post_navigation(job["robot_id"], cp["target"], port, task_id=cp["task_id"])
+            except HTTPError:
+                # A rejected request has an explicit HTTP response.
+                raise
+            except (OSError, HTTPException, json.JSONDecodeError, UnicodeDecodeError):
+                # Transport loss can occur after the API has queued the goal.
+                # Observe the original ID, never issue a second POST.
+                LOGGER.warning("Lost acknowledgement for %s", cp["task_id"])
+                store.save(job, job["status_text"].get("reconciling", chat.EN["reconciling"]))
+            else:
+                if not isinstance(receipt, dict) or receipt.get("task_id") != cp["task_id"]:
+                    raise RuntimeError(job["status_text"]["uncertain"])
+                if receipt.get("accepted") is False or receipt.get("ok") is False:
+                    raise RuntimeError(job["status_text"]["unavailable"])
         else:
             cp["result"] = chat._execute_action({**action, "_texts": job["status_text"]}, port)
             cp["phase"] = "commit"
@@ -96,6 +113,9 @@ def build_graph(store, port):
             summary = (texts["roundtrip"].format(point=action["arguments"]["point"])
                        if name == "pickup_and_return" else texts["arrived"])
             cp["result"] = dict(name=name, task_id=cp["task_id"], ok=True, summary=summary)
+        elif name == "stop_task" and action["arguments"].get("expected_task_id"):
+            chat._wait_for_stop(robot, action["arguments"]["expected_task_id"], port, cp["deadline"], texts)
+            cp["result"] = dict(name=name, ok=True, summary=robot + " " + texts["stopped"])
         elif name == "startup_sim":
             status = chat._wait_for_robot_online(robot, port, timeout_s=remaining, texts=texts)
             cp["result"] = dict(name=name, ok=True, summary=texts["startup"].format(robot_id=robot, status=status))
@@ -136,7 +156,11 @@ def execute(store, graph, job_id):
     if not job:
         return
     with diagnostics.context(job_id=job_id, stage="graph", robot_id=job["robot_id"]):
-        token = chat._JOB_PROGRESS.set(lambda message: store.save(job, message))
+        def report(message):
+            if not job["events"] or job["events"][-1]["message"] != message:
+                store.save(job, message)
+
+        token = chat._JOB_PROGRESS.set(report)
         try:
             LOGGER.info("Starting job %s at %s", job_id, job["checkpoint"]["phase"])
             graph.invoke(job, {"recursion_limit": 64})
@@ -164,12 +188,12 @@ def serve(path, port):
         threads = {}
         while True:
             threads = {key: thread for key, thread in threads.items() if thread.is_alive()}
-            for job in store.due():
+            for job_id, robot_id, operation in store.due():
                 # Serialize routes per robot, but allow a user to stop a running task.
-                key = (job["robot_id"], job["actions"][0]["name"] == "stop_task")
+                key = (robot_id, operation == "stop_task")
                 if key in threads:
                     continue
-                thread = threading.Thread(target=execute, args=(store, graph, job["job_id"]), daemon=True)
+                thread = threading.Thread(target=execute, args=(store, graph, job_id), daemon=True)
                 threads[key] = thread
                 thread.start()
             time.sleep(1)

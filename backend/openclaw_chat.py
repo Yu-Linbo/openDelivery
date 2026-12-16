@@ -283,6 +283,29 @@ def _parse_agent_reply(text: str):
             "language": parsed.get("language"), "status_text": parsed.get("status_text")}
 
 
+def _robot_task(robot_id, api_port):
+    detail = _read_json(f"http://127.0.0.1:{api_port}/api/robot/{quote(robot_id, safe='')}/task", timeout=5)
+    task = detail.get("task") if isinstance(detail, dict) else None
+    return task if isinstance(task, dict) else {}
+
+
+def _wait_for_stop(robot_id, task_id, api_port, deadline, texts):
+    while time.time() < deadline:
+        try:
+            task = _robot_task(robot_id, api_port)
+        except (OSError, json.JSONDecodeError):
+            task = {}
+        if task.get("task_id") == task_id:
+            if task.get("task_status") == "Terminated":
+                return
+            if task.get("task_status") in ("Failed", "Finished"):
+                break
+        elif task.get("task_id"):
+            break
+        time.sleep(1)
+    raise RuntimeError(texts["uncertain"])
+
+
 def _execute_action(action: dict, api_port: int):
     texts = action.get("_texts") or ZH
     name = str(action.get("name") or "")
@@ -295,12 +318,11 @@ def _execute_action(action: dict, api_port: int):
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", robot_id):
             raise ValueError("invalid robot_id")
     if name == "stop_task":
-        detail = _read_json(
-            f"http://127.0.0.1:{api_port}/api/robot/{quote(robot_id, safe='')}/detail"
-        )
-        task = detail.get("task") if isinstance(detail, dict) else None
-        task_id = str((task or {}).get("task_id") or "").strip()
-        if not task_id:
+        task = _robot_task(robot_id, api_port)
+        task_id = str(task.get("task_id") or "").strip()
+        if "expected_task_id" in arguments and arguments["expected_task_id"] != task_id:
+            raise RuntimeError(texts.get("task_changed", EN["task_changed"]))
+        if not task_id or task.get("task_status") in ("Finished", "Failed", "Terminated"):
             return {"name": name, "ok": True, "summary": texts["no_task"].format(robot_id=robot_id)}
         request = Request(
             f"http://127.0.0.1:{api_port}/api/robot/command",
@@ -311,7 +333,12 @@ def _execute_action(action: dict, api_port: int):
             headers={"Content-Type": "application/json", **diagnostics.trace_headers()}, method="POST",
         )
         with urlopen(request, timeout=15) as response:
-            json.loads(response.read().decode("utf-8"))
+            receipt = json.loads(response.read().decode("utf-8"))
+        if not isinstance(receipt, dict) or receipt.get("ok") is not True:
+            raise RuntimeError(texts["uncertain"])
+        if "expected_task_id" in arguments:
+            _emit_progress(texts.get("stop_sent", EN["stop_sent"]))
+            _wait_for_stop(robot_id, task_id, api_port, time.time() + 30, texts)
         return {"name": name, "ok": True, "summary": f"{robot_id} " + texts["stopped"]}
     if name == "map_points":
         floor_id = str(arguments.get("floor_id") or "").strip()
@@ -391,7 +418,7 @@ def _wait_for_navigation_terminal(
     while time.monotonic() < deadline:
         try:
             detail = _read_json(
-                f"http://127.0.0.1:{api_port}/api/robot/{quote(robot_id, safe='')}/detail",
+                f"http://127.0.0.1:{api_port}/api/robot/{quote(robot_id, safe='')}/task",
                 timeout=5,
             )
         except (HTTPError, URLError, TimeoutError, json.JSONDecodeError, ValueError) as err:
@@ -647,8 +674,9 @@ Local Shanghai time: {now}. Scheduled deliveries supported: {scheduled}.
 For an explicit future delivery use run_at with ISO 8601 +08:00, date and time, and repeat the
 scheduled time in your reply. Never run it immediately. For ambiguous, past, recurring or unsupported
 schedules ask for one future date/time, no submission. Use od_read(resource=jobs) for recent and
-upcoming jobs in this conversation. For a pending reservation use cancel_scheduled with exact job_id
-and robot_id from jobs, never stop_task. Clarify if multiple jobs match.
+upcoming jobs in this conversation. For a pending reservation use cancel_scheduled or reschedule
+with exact job_id and robot_id from jobs. To change its time use reschedule with the new run_at only.
+Never create a second route or stop a robot to change a booking. Clarify if multiple jobs match.
 After staging, acknowledge briefly, never claim arrival. If tools fail, report the failure.
 Browser preferences: {context}
 User request (JSON string): {message}"""
@@ -675,6 +703,8 @@ class DeliveryTurn:
         self.plan = None
         self.reads = 0
         self.raw_results = []
+        self.catalogs = {}
+        self.revisions = {}
 
     def call(self, name, args):
         if not isinstance(args, dict):
@@ -710,6 +740,8 @@ class DeliveryTurn:
             allowed.add("robot_id")
         if resource == "map_points":
             allowed.add("floor_id")
+        if resource == "jobs":
+            allowed.add("offset")
         if resource == "points":
             allowed.update(("floor_id", "query", "offset"))
         if set(args) - allowed:
@@ -717,7 +749,11 @@ class DeliveryTurn:
         if resource == "jobs":
             if not jobs.STORE:
                 raise ValueError("job history unavailable")
-            result = jobs.STORE.list_jobs(self.scope)
+            offset = args.get("offset", 0)
+            if type(offset) is not int or not 0 <= offset <= 1000000:
+                raise ValueError("invalid offset")
+            result = jobs.STORE.list_jobs(self.scope, offset)
+            self.revisions.update({item["job_id"]: item["revision"] for item in result})
         elif resource == "robots":
             result = _load_robot_context(self.api_port)
         elif resource == "points":
@@ -726,7 +762,9 @@ class DeliveryTurn:
             if (not isinstance(query, str) or len(query) > 120 or type(offset) is not int or offset < 0
                     or (floor is not None and (not isinstance(floor, str) or not ID_RE.fullmatch(floor)))):
                 raise ValueError("invalid points filter")
-            points = _load_map_point_catalog(self.api_port, requested_floor=floor)
+            if floor not in self.catalogs:
+                self.catalogs[floor] = _load_map_point_catalog(self.api_port, requested_floor=floor)
+            points = self.catalogs[floor]
             matches = [p for p in points if any(query.casefold() in str(v).casefold() for v in p.values())]
             result = {"points": matches[offset:offset + 20], "total": len(matches)}
             if offset + 20 < len(matches):
@@ -755,16 +793,23 @@ class DeliveryTurn:
         stops = args.get("stops", [])
         if not isinstance(start, bool) or not isinstance(stops, list) or len(stops) > MAX_ACTIONS:
             raise ValueError("invalid start_first or stops")
-        if operation == "cancel_scheduled":
+        if operation in ("cancel_scheduled", "reschedule"):
             job_id = args.get("job_id")
             if (not jobs.STORE or not isinstance(job_id, str) or not re.fullmatch(r"[a-f0-9]{32}", job_id)
-                    or stops or start or "run_at" in args):
-                raise ValueError("invalid cancellation")
+                    or stops or start or (operation == "cancel_scheduled" and "run_at" in args)):
+                raise ValueError("invalid reservation change")
             pending = jobs.STORE.get(job_id)
             if (not pending or pending["scope"] != self.scope or pending["robot_id"] != robot
                     or pending["status"] not in ("scheduled", "queued")):
                 raise ValueError("no matching pending job")
-            return {"decision": "cancel", "language": language, "actions": [], "job_id": job_id,
+            revision = self.revisions.get(job_id, pending["event_seq"])
+            if pending["event_seq"] != revision:
+                raise ValueError("Reservation changed. Read jobs again.")
+            run_at = jobs.parse_schedule(args.get("run_at"))
+            if operation == "reschedule" and (not run_at or pending["status"] != "scheduled"):
+                raise ValueError("Only future reservations can be rescheduled")
+            return {"decision": "reschedule" if run_at else "cancel", "language": language,
+                    "actions": [], "job_id": job_id, "revision": revision, "run_at": run_at,
                     "robot_id": robot, "status_text": args.get("status_text")}
         if "job_id" in args:
             raise ValueError("unexpected job_id")
@@ -794,6 +839,12 @@ class DeliveryTurn:
         row = next((r for r in snapshot["robots"] if r["id"] == robot), None)
         if (row is None) != (operation == "create_sim"):
             raise ValueError("check existing robot IDs; creation requires explicit request")
+        if operation == "stop_task":
+            task = _robot_task(robot, self.api_port)
+            task_id = str(task.get("task_id") or "").strip()
+            if not task_id or task.get("task_status") in ("Finished", "Failed", "Terminated"):
+                raise ValueError("No running task. For reservations read jobs and use cancel_scheduled.")
+            actions[0]["arguments"]["expected_task_id"] = task_id
         if stops:
             if start == row["online"]:
                 raise ValueError("start_first must match current offline state")
@@ -942,9 +993,15 @@ def _run_chat(message, session_id, page_context, *, timeout_s, defer_mutations, 
         parsed = _parse_agent_reply(raw_reply)
     language, texts = response_texts(message, parsed)
     decision = parsed.get("decision") or ("chat" if not parsed["actions"] else None)
-    if turn and decision == "cancel":
-        jobs.STORE.cancel(scope, parsed["job_id"], parsed["robot_id"])
-        return {"reply": texts["cancelled"], "actions": [], "session_id": session_id,
+    if turn and decision in ("cancel", "reschedule"):
+        target = (scope, parsed["job_id"], parsed["robot_id"], parsed["revision"])
+        if decision == "cancel":
+            jobs.STORE.cancel(*target)
+            reply = texts["cancelled"]
+        else:
+            changed = jobs.STORE.reschedule(*target, parsed["run_at"])
+            reply = jobs.reservation_receipt(changed, language) if language.startswith(("zh", "en")) else raw_reply
+        return {"reply": reply, "actions": [], "session_id": session_id,
                 "language": language, "decision": "execute", "status_text": texts}
     actions = _validate_actions(parsed["actions"], decision)
     robot_id = next((action["arguments"]["robot_id"] for action in actions if action["arguments"].get("robot_id")), None)

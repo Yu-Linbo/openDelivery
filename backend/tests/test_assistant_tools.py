@@ -63,7 +63,7 @@ class NativeToolsTest(unittest.TestCase):
             page = self.turn.call("od_read", args)
             self.assertEqual(page["next_offset"], 20)
             self.assertEqual(self.turn.call("od_read", dict(args, offset=20))["points"], points[20:])
-            load.assert_called_with(1, requested_floor="test_101")
+            load.assert_called_once_with(1, requested_floor="test_101")
 
     def test_invalid_plan_never_staged(self):
         for overrides in ({"robot_id": "robot9"}, {"start_first": False}, {"start_first": "true"},
@@ -92,6 +92,11 @@ class NativeToolsTest(unittest.TestCase):
             self.turn.call("od_submit", args)
         self.turn.call("od_submit", dict(args, operation="create_sim"))
         self.assertEqual(self.turn.plan["actions"][0]["name"], "startup_sim")
+
+    def test_stop_binds_to_current_navigation(self):
+        with mock.patch.object(chat, "_robot_task", return_value=dict(task_id="navA", task_status="Navigating")):
+            self.turn.call("od_submit", dict(operation="stop_task", robot_id="robot1", language="zh"))
+        self.assertEqual(self.turn.plan["actions"][0]["arguments"]["expected_task_id"], "navA")
 
     def test_one_plan_and_return_to_pose(self):
         self.turn.call("od_submit", dict(ROUTE, operation="pickup_and_return", stops=STOPS[:1]))

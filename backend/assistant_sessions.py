@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from openclaw_chat import SESSION_RE
 import diagnostic_logging as diagnostics
+import assistant_jobs as jobs
 
 LOGGER = logging.getLogger("opendelivery.sessions")
 
@@ -146,12 +147,50 @@ def format_actions(actions, texts=None):
                      else texts["failed"] + str(item.get("error") or "unknown error") for item in actions)
 
 
+def _task_request(handler, data, user, session):
+    """Operate only on the current browser conversation, without a model call."""
+    sid = session["id"] if session else data.get("session_id")
+    if not isinstance(sid, str) or not SESSION_RE.fullmatch(sid):
+        handler._send_json({"error": "invalid session_id"}, 400)
+        return
+    if not jobs.STORE:
+        handler._send_json({"error": "Task scheduler unavailable"}, 503)
+        return
+    scope = jobs.scope_for((user, sid) if session else None, sid)
+    action = data.get("action", "list")
+    if action == "list":
+        offset = data.get("offset", 0)
+        if type(offset) is not int or not 0 <= offset <= 1000000:
+            handler._send_json({"error": "invalid offset"}, 400)
+            return
+        rows = jobs.STORE.list_jobs(scope, offset, 21)
+        handler._send_json({"items": rows[:20], "more": len(rows) > 20})
+        return
+    job_id, robot, revision = data.get("job_id"), data.get("robot_id"), data.get("revision")
+    if (action not in ("cancel", "reschedule") or type(revision) is not int
+            or not isinstance(job_id, str) or not isinstance(robot, str)):
+        handler._send_json({"error": "invalid task change"}, 400)
+        return
+    try:
+        if action == "cancel":
+            job = jobs.STORE.cancel(scope, job_id, robot, revision)
+        else:
+            job = jobs.STORE.reschedule(scope, job_id, robot, revision, jobs.parse_schedule(data.get("run_at")))
+    except ValueError as err:
+        handler._send_json({"error": str(err)}, 409)
+        return
+    receipt = job["events"][-1]["message"]
+    if session:
+        STORE.append(user, sid, "assistant", receipt)
+    handler._send_json({"job_id": job_id, "status": job["status"], "reply": receipt})
+
+
 def handle_request(handler, path, method):
     if not path.startswith("/api/assistant/") or path.startswith("/api/assistant/jobs/"):
         return False
     user = authenticated_user(handler.headers, handler.client_address[0])
     diagnostics.update_context(user=user or "guest")
-    if method == "POST" and path in ("/api/assistant/session", "/api/assistant/reset", "/api/assistant/chat"):
+    if method == "POST" and path in ("/api/assistant/session", "/api/assistant/reset", "/api/assistant/chat", "/api/assistant/tasks"):
         try:
             if int(handler.headers.get("Content-Length") or 0) > 512 * 1024:
                 handler._send_json({"error": "请求过大"}, 413)
@@ -188,6 +227,9 @@ def handle_request(handler, path, method):
             if session is None or not session["active"]:
                 handler._send_json({"error": "对话已更新，请刷新后重试"}, 409)
                 return True
+        if path == "/api/assistant/tasks":
+            _task_request(handler, data, user, session)
+            return True
         from openclaw_chat import run_chat, MAX_MESSAGE_CHARS
         message = str(data.get("message") or "").strip()
         if not message or len(message) > MAX_MESSAGE_CHARS:

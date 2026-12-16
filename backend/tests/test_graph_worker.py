@@ -37,7 +37,7 @@ class WorkerTest(unittest.TestCase):
                     self.send({"items": [{"id": "robot1", "online": True, "live_robot_status": "ready"}]})
                 elif self.path.endswith("/assets"):
                     self.send({"points": [dict(id="front", x=1, y=2, yaw=0), dict(id="office", x=3, y=4, yaw=0)]})
-                elif self.path.endswith("/detail"):
+                elif self.path.endswith("/task"):
                     self.send({"task": dict(task_id=dispatched[-1]["task_id"],
                                             task_status="Finished" if arrived.is_set() else "Navigating")})
                 else:

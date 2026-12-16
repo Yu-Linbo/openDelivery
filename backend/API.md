@@ -90,6 +90,9 @@ These endpoints are used by `web/app.js`.
   - Purpose: atomically save map-editor raster/semantic layers; image validity and dimensions are checked. Existing file permissions are preserved.
   - Raster payloads must contain a complete grayscale PGM with the existing map's dimensions; semantic payloads must contain a PNG with the same dimensions. Other image formats and dimension changes are rejected before writing.
 
+- `GET /api/robot/{robot_id}/task`
+  - Returns the latest ROS task snapshot, robot ID and last reported floor in `status.floor`. The task is null before its first update. This polling endpoint skips process, sensor, log and settings inspection.
+
 - `GET /api/robot/{robot_id}/detail`
   - Purpose: read-only robot detail payload: status, robot-scoped ROS nodes, process CPU/memory and log summary.
 
@@ -166,6 +169,9 @@ These are safe for both Web and future AI workflows when called through backend.
   - Creates a navigation `TaskInfo` on `/<robot>/task_info`; `task_manager` forwards it to the
     navigation executor instead of the Web backend sending a Nav2 action directly.
 
+- `GET /api/robot/{robot_id}/task`
+  - Returns the latest ROS task snapshot, robot ID and last reported floor in `status.floor`. The task is null before its first update. This polling endpoint skips process, sensor, log and settings inspection.
+
 - `GET /api/robot/{robot_id}/detail`
   - Includes the latest root `TaskStatus` as `task`, including `work_queue`, `model_status`,
     aggregate status, pose index/count, and progress for the robot detail task tab.
@@ -214,7 +220,7 @@ These endpoints are not primary Web user workflows. Keep them backend-only and u
   - Body: `{ "message": "...", "session_id": "opendelivery-...", "context": { ... } }`
   - The default planner uses the [OpenDelivery plugin](../ops/openclaw/README.md) through the local OpenClaw Gateway. Only a validated native `od_submit` call can stage an operation. Text replies cannot launch a task.
   - Optional `request_id` is 32 lowercase hexadecimal characters. Retrying with the same ID in this conversation returns the stored job. The durable planner returns `engine: "langgraph"`, `job_id`, `job_status`, and `run_at` (Unix seconds or null). An accepted job is not proof of arrival.
-  - With the [graph runtime](../ops/langgraph/README.md), `od_submit` takes an optional future ISO 8601 `run_at` with offset for a one-time route. Use `od_read(resource="jobs")` for current-conversation jobs and `cancel_scheduled` with matching robot and job IDs to cancel a pending job. A successful cancellation returns a text receipt without a new job.
+  - With the [graph runtime](../ops/langgraph/README.md), `od_submit` takes an optional future ISO 8601 `run_at` with offset for a one-time route. Use `od_read(resource="jobs")` for current-conversation jobs and `cancel_scheduled` with matching robot and job IDs to cancel a pending job. Use `reschedule` with a new `run_at` to update a future reservation. Both operations return a receipt and preserve the original job ID.
   - Logged-in users must submit their current server-owned session. New conversations use a unique OpenClaw `--session-key`; the original conversation and guest requests continue using the existing main session.
   - The model selects a robot and destinations from on-demand `od_read` results. The backend validates the complete route and expands explicit `start_first` and ordered stops into allowlisted actions. The original `OPEN_DELIVERY_PLANNER=legacy` mode accepts JSON plans.
   - Native responses use `decision` values `execute` for a staged plan, `query` for reads and `chat` for other replies including clarification. The legacy path also supports `clarify`. Only explicit raw reads return API data in `actions`.
@@ -227,6 +233,10 @@ These endpoints are not primary Web user workflows. Keep them backend-only and u
 - `GET /api/assistant/sessions` / `GET /api/assistant/sessions/{session_id}`
   - Login required. Lists the current user's active and archived conversations, or returns that conversation's messages. Other users' sessions return 404.
   - Admin UI: `/opendelivery/assistant-admin.html` (or `assistant-admin.html` on a local frontend).
+- `POST /api/assistant/tasks`
+  - Send `session_id` and `action` (`list`, `reschedule` or `cancel`). The backend limits access to the current conversation. A signed-in user must provide the active session ID. Guest access uses the browser session ID.
+  - `list` accepts a nonnegative `offset` and returns up to 20 `items` plus `more`. Running and queued tasks come first, followed by reservations in execution order and then past jobs.
+  - Changes require `job_id`, `robot_id` and the integer `revision` returned by the list. Rescheduling also requires a future ISO 8601 `run_at` with a time zone. A successful change returns `job_id`, `status` and a text `reply`. HTTP 409 means the change could not be applied. Refresh before retrying.
 - `GET /api/assistant/jobs/{job_id}`
   - Returns concise progress and terminal results for a background assistant action sequence.
   - Final action results are also saved to the conversation that started the job, even if it has since been archived.

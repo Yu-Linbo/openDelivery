@@ -7250,6 +7250,7 @@ function initOpenClawChat() {
   let storageHistoryKey = historyKey;
   let sessionRequest = null;
   const setOpen = (open) => {
+    if (!open) taskView?.close();
     panel.hidden = !open;
     trigger.setAttribute("aria-expanded", open ? "true" : "false");
     if (open) {
@@ -7286,6 +7287,7 @@ function initOpenClawChat() {
     const next = session.messages.map((item) => ({ role: item.role, text: item.text })).slice(-50);
     if (!next.length) next.push({ role: "assistant", text: welcome });
     const switched = sessionId !== session.id;
+    if (switched) taskView?.close();
     const changed = switched || JSON.stringify(history) !== JSON.stringify(next);
     sessionId = session.id;
     history = next;
@@ -7310,6 +7312,7 @@ function initOpenClawChat() {
       if (authenticated && state.session) applySession(state.session);
       else {
         const changed = sessionId !== guestSessionId || JSON.stringify(history) !== JSON.stringify(guestHistory);
+        if (sessionId !== guestSessionId) taskView?.close();
         sessionId = guestSessionId;
         history = guestHistory.slice();
         if (changed) renderHistory(true);
@@ -7317,6 +7320,14 @@ function initOpenClawChat() {
     })().finally(() => { sessionRequest = null; });
     return sessionRequest;
   };
+  const taskView = window.openDeliveryTasks?.({
+    panel, refreshSession, session: () => sessionId,
+    request: data => fetchJson(`${API_BASE_URL}/api/assistant/tasks`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+      body: JSON.stringify({ ...data, session_id: sessionId }),
+    }),
+    receipt: text => { append("assistant", text); saveMessage("assistant", text); },
+  });
   reset?.addEventListener("click", async () => {
     if (!authenticated || send?.disabled || reset.disabled) return;
     reset.disabled = true;
@@ -7490,6 +7501,7 @@ function initOpenClawChat() {
         // Signed-in graph jobs report progress through the original conversation.
         // Keep the chat available for follow-up queries and stop requests.
         if (result.engine === "langgraph" && authenticated) {
+          taskView?.refresh();
           status.textContent = "";
           return;
         }
