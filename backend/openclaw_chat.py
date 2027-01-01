@@ -452,6 +452,20 @@ def _wait_for_navigation_terminal(
     raise RuntimeError(texts["navigation_timeout"].format(status=reason))
 
 
+def _simulation_navigation_visible(robot_id, api_port):
+    # The heartbeat can be ready before the navigation task subscriber starts.
+    try:
+        snapshot = _read_json(f"http://127.0.0.1:{api_port}/api/ros/nodes/status", timeout=5)
+    except (OSError, ValueError):
+        return False
+    rows = snapshot.get("discovered_nodes") if isinstance(snapshot, dict) else None
+    if not isinstance(rows, list):
+        return False
+    running = {r.get("name") for r in rows if isinstance(r, dict) and r.get("running") is True}
+    return all(f"/{robot_id}/navigation/{name}" in running
+               for name in ("task_executor", "controller_server", "planner_server", "bt_navigator"))
+
+
 def _wait_for_robot_online(robot_id: str, api_port: int, timeout_s: float = 120.0, *, texts=None):
     texts = texts or ZH
     started = time.monotonic()
@@ -459,6 +473,7 @@ def _wait_for_robot_online(robot_id: str, api_port: int, timeout_s: float = 120.
     last_status = ""
     failures = 0
     reported = None
+    navigation_seen = False
     next_report = started
     diagnostics.event(LOGGER, logging.INFO, "assistant.robot_wait_started", robot_id=robot_id, timeout_s=timeout_s)
     while time.monotonic() < deadline:
@@ -476,6 +491,7 @@ def _wait_for_robot_online(robot_id: str, api_port: int, timeout_s: float = 120.
         # Production wraps presence rows in {"items": [...]}; continue to
         # accept the historical bare-list shape for backward compatibility.
         status_rows = rows.get("items") if isinstance(rows, dict) else rows
+        navigation_visible = False
         for row in status_rows if isinstance(status_rows, list) else []:
             if not isinstance(row, dict):
                 continue
@@ -495,7 +511,14 @@ def _wait_for_robot_online(robot_id: str, api_port: int, timeout_s: float = 120.
             phase = last_status if row.get("online") is True else "offline"
             _emit_progress(texts["startup_progress"].format(robot_id=robot_id, phase=texts.get("phase_" + phase, phase)))
             if row.get("online") is True and last_status.lower() in ("", "ready", "idle", "online"):
-                return last_status or "online"
+                if row.get("live_is_simulation") is not True:
+                    return last_status or "online"
+                # Allow ROS discovery to settle before the first non-latched goal.
+                navigation_visible = _simulation_navigation_visible(robot_id, api_port)
+                if navigation_seen and navigation_visible:
+                    return last_status or "online"
+            break
+        navigation_seen = navigation_visible
         time.sleep(2)
     diagnostics.event(LOGGER, logging.ERROR, "assistant.robot_wait_timed_out", robot_id=robot_id,
                       robot_status=last_status, poll_failures=failures, timeout_s=timeout_s)

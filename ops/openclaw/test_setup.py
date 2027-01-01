@@ -19,14 +19,17 @@ if __name__ == "__main__":
             assert defaults["model"]["primary"] == "openai/gpt-6-luna"
             assert defaults["thinkingDefault"] == "low"
             models = data["models"]["providers"]["openai"]["models"]
-            assert len(models) == 1 and models[0]["id"] == "gpt-6-luna"
-            assert models[0]["api"] == "openai-chatgpt-responses"
-            assert "agentRuntime" not in models[0]
+            assert [m["id"] for m in models].count("gpt-6-luna") == 1
+            luna = next(m for m in models if m["id"] == "gpt-6-luna")
+            assert luna["api"] == "openai-chatgpt-responses"
+            assert "agentRuntime" not in luna
             assert data["plugins"]["entries"]["opendelivery-tools"]["enabled"]
             assert data["agents"]["entries"]["main"]["tools"]["alsoAllow"] == ["od_read", "od_submit"]
             if attempt == 0:
+                models[:] = [{"id": "old-model", "name": "Existing model"}]
                 defaults["model"]["primary"] = "openai/old-model"
                 data["gateway"]["port"] = 34567
                 config.write_text(json.dumps(data))
             else:
                 assert data["gateway"]["port"] == 34567
+                assert any(m["id"] == "old-model" for m in models)

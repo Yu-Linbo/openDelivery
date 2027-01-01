@@ -100,6 +100,20 @@ class OpenClawChatTest(unittest.TestCase):
         self.assertEqual(result, "ready")
         sleep.assert_not_called()
 
+    @mock.patch.object(openclaw_chat.time, "sleep")
+    @mock.patch.object(openclaw_chat, "_read_json")
+    @mock.patch.object(openclaw_chat, "urlopen")
+    def test_sim_start_waits_for_navigation_subscriber(self, urlopen, read, sleep):
+        urlopen.return_value.__enter__.return_value.read.return_value = (
+            b'{"items":[{"id":"robot1","online":true,"live_robot_status":"ready","live_is_simulation":true}]}'
+        )
+        nodes = [{"name": "/robot1/navigation/" + name, "running": True}
+                 for name in ("controller_server", "planner_server", "bt_navigator", "task_executor")]
+        ready = {"discovered_nodes": nodes}
+        read.side_effect = [{"discovered_nodes": nodes[:-1]}, ready, TimeoutError(), ready, ready]
+        self.assertEqual(openclaw_chat._wait_for_robot_online("robot1", 8001, timeout_s=1), "ready")
+        self.assertEqual(sleep.call_count, 4)
+
     @mock.patch.object(openclaw_chat, "urlopen")
     def test_stop_terminates_current_task(self, urlopen):
         detail = mock.MagicMock()

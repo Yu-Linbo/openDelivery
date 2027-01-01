@@ -163,7 +163,7 @@ class MultiRobotSimulationLifecycleTest(unittest.TestCase):
         expected = {
             "test_101": (-14.41, 12.54, 0.05, 0.0),
             "test_102": (6.81, 12.92, 0.05, 0.0),
-            "test_103": (-6.01, -7.04, 0.05, 0.0),
+            "test_103": (-12.35, -8.20, 0.05, 0.0),
             "test_104": (6.45, -7.81, 0.05, 0.0),
         }
         fallback = (1.0, 2.0, 0.05, 0.25)
@@ -179,7 +179,7 @@ class MultiRobotSimulationLifecycleTest(unittest.TestCase):
         expected_rows = (
             '"1": (-14.41, 12.54, 0.05, 0.0)',
             '"2": (6.81, 12.92, 0.05, 0.0)',
-            '"3": (-6.01, -7.04, 0.05, 0.0)',
+            '"3": (-12.35, -8.20, 0.05, 0.0)',
             '"4": (6.45, -7.81, 0.05, 0.0)',
         )
         text = path.read_text(encoding="utf-8")

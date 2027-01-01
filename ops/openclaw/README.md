@@ -8,7 +8,7 @@ Web 助手默认使用 `OPEN_DELIVERY_PLANNER=tools`。OpenClaw 通过本地插�
 
 默认使用 `openai/gpt-6-luna`、low 推理和 OpenClaw 内置的 `openai-chatgpt-responses` 路由。模型定义在 [active.patch.json](active.patch.json)。不要为 Luna 强制指定 Codex agentRuntime。后端默认跟随 Gateway，部署时清除旧的 `OPENCLAW_MODEL` 和 `OPENCLAW_THINKING` 覆盖。
 
-以下步骤适用于 OpenDelivery 专用的 OpenClaw 2026.9.4 实例。Gateway 和后端须使用同一 Linux 用户并共享 /tmp。安装会替换同名插件、OpenAI 自定义模型列表、模型允许列表和 main 的 tools.alsoAllow，并将 Gateway 设为本地回环监听。共享实例请先合并自定义设置。备份和认证状态只放在仓库外。
+以下步骤适用于 OpenDelivery 专用的 OpenClaw 2026.9.4 实例。Gateway 和后端须使用同一 Linux 用户并共享 /tmp。安装按 ID 合并 OpenAI 自定义模型，保留其他模型定义。安装会替换同名插件、模型允许列表和 main 的 tools.alsoAllow，并将 Gateway 设为本地回环监听。共享实例请先合并自定义设置。备份和认证状态只放在仓库外。
 
 在仓库根目录、启动 Gateway 前运行。脚本安装本地工具插件，应用模型和工具补丁并校验配置。它不安装 OpenClaw 本身。空白状态卷首次启动时，OpenClaw 可能需要从 npm 下载运行依赖，请预留网络访问和启动时间。
 

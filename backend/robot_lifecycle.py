@@ -149,7 +149,8 @@ class RobotLifecycleOrchestrator:
     _MAP_DEFAULT_SPAWN_POSES = {
         "test_101": (-14.41, 12.54, 0.05, 0.0),
         "test_102": (6.81, 12.92, 0.05, 0.0),
-        "test_103": (-6.01, -7.04, 0.05, 0.0),
+        # Map (3.65, 6.80) keeps the simulated base clear of the kitchen furniture.
+        "test_103": (-12.35, -8.20, 0.05, 0.0),
         "test_104": (6.45, -7.81, 0.05, 0.0),
     }
 
