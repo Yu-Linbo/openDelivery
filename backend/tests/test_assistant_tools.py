@@ -56,6 +56,14 @@ class NativeToolsTest(unittest.TestCase):
                 self.turn.call("od_read", args)
         self.execute.assert_not_called()
 
+    def test_shared_read_filters_are_scoped_to_resource(self):
+        filters = dict(robot_id="robot1", floor_id="test_103", query="pickup", offset=0, raw=False)
+        self.assertEqual(self.turn.call("od_read", dict(filters, resource="robots")), SNAPSHOT)
+        with mock.patch.object(chat, "_load_map_point_catalog", return_value=[{"id": "pickup"}]) as load:
+            self.assertEqual(self.turn.call("od_read", dict(filters, resource="points"))["total"], 1)
+            load.assert_called_once_with(1, requested_floor="test_103")
+        self.execute.assert_not_called()
+
     def test_point_search_paginates_and_uses_aliases(self):
         points = [{"name_en": "Reception", "id": str(i)} for i in range(22)]
         with mock.patch.object(chat, "_load_map_point_catalog", return_value=points) as load:
